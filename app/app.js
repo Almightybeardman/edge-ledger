@@ -363,13 +363,15 @@ function renderRisk() {
   const sel = (key, label, opts) => `<label>${label}<select data-r="${key}">${opts.map(o => `<option ${r[key] === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`;
   const chk = (key, label) => `<label class="check"><input type="checkbox" data-r="${key}" ${r[key] ? 'checked' : ''}> ${label}</label>`;
   $('#view-risk').innerHTML = `
+  <div id="rgLive"></div>
+  <details class="sec" id="jlSec" ${S.jlOpen ?? !(window.RG && RG.link === 'on') ? 'open' : ''}><summary>Journal limits<span class="note" style="font-weight:400">Flags and colours inside Edge Ledger only. They do not control ATAS.</span></summary><div class="sec-b">
   <div class="grid two">
-    <div class="card"><h3>Risk Guard settings · ${esc(r.accountName)}</h3>
+    <div class="card"><h3>Journal limits · ${esc(r.accountName)}</h3>
       ${locked ? `<div class="lockbar">🔒 Settings are locked because today's session is <b>${today.status}</b> (change mode: ${esc(r.changeMode)}).
         ${hard ? ' They unlock after the reset time.' : ' <input type="password" id="pp" placeholder="Passphrase"> <button id="ppGo">Unlock</button>'}</div>` : ''}
       <fieldset id="riskForm" ${locked ? 'disabled' : ''} style="border:0;padding:0;margin:0">
       <div class="form">
-        ${f('accountName', 'Account', 'text')}${chk('enabled', 'Risk Guard on')}<span></span>
+        ${f('accountName', 'Account', 'text')}${chk('enabled', 'Journal limits on')}<span></span>
         ${f('lossLimit', 'Daily loss limit ($)', 'number', 'min="0" step="any"')}${f('profitTarget', 'Daily profit target ($)', 'number', 'min="0" step="any"')}
         ${f('maxTradesPerDay', 'Max trades per day', 'number', 'min="0"')}${f('maxContracts', 'Max contracts per trade (0 = off)', 'number', 'min="0"')}
         ${f('consecutiveLossesLimit', 'Consecutive losses limit', 'number', 'min="0"')}${f('lossThreshold', 'Loss threshold per trade ($)', 'number', 'min="0" step="any"')}
@@ -379,8 +381,8 @@ function renderRisk() {
       </div>
       </fieldset>
       <div class="toolbar" style="margin-top:14px"><button id="riskSave" ${locked ? 'disabled' : ''}>Save settings</button>
-        <button class="ghost" id="riskExport">Export settings (JSON)</button><button class="ghost" id="riskCopy">Copy as checklist for ATAS</button></div>
-      <p class="note">These are the same fields as the ATAS Risk Management window. Edge Ledger enforces them on your journal (status, flags, locks). ATAS does not publish a way for outside apps to write its Risk Management settings, so copy the values into ATAS with the checklist button. See README for the plan to sync them directly.</p>
+        <button class="ghost" id="riskExport">Export settings (JSON)</button></div>
+      <p class="note">These limits mark sessions and trades in the journal (status, flags, the history below). Your account is protected by the RiskGuard add-on in ATAS, shown at the top of this page.</p>
     </div>
     <div class="card"><h3>Today · session ${currentSessionDay()}</h3>
       <div class="status-big"><span class="badge ${today.cls}">${today.status}${r.enabled && today.status === 'Blocked' ? ' · ' + esc(r.responseMode) : ''}</span><span class="pnlbig ${cls(today.pnl)}">${money(today.pnl)}</span></div>
@@ -389,7 +391,10 @@ function renderRisk() {
     </div>
   </div>
   <div class="card mt"><h3>Session history</h3><div class="tablewrap"><table><tr><th>Session</th><th class="num">Trades</th><th class="num">P&L</th><th class="num">Max loss streak</th><th>Status</th><th>Breaches</th></tr>
-    ${days.slice(0, 60).map(d => `<tr><td>${d.day}</td><td class="num">${d.count}</td><td class="num ${cls(d.pnl)}">${money(d.pnl)}</td><td class="num">${d.maxStreak}</td><td><span class="badge ${d.cls}">${d.status}</span></td><td class="flag">${[...new Set([...d.reasons, ...d.breaches.map(b => b.why)])].map(esc).join('; ')}</td></tr>`).join('') || '<tr><td class="note" colspan="6">No sessions yet</td></tr>'}</table></div></div>`;
+    ${days.slice(0, 60).map(d => `<tr><td>${d.day}</td><td class="num">${d.count}</td><td class="num ${cls(d.pnl)}">${money(d.pnl)}</td><td class="num">${d.maxStreak}</td><td><span class="badge ${d.cls}">${d.status}</span></td><td class="flag">${[...new Set([...d.reasons, ...d.breaches.map(b => b.why)])].map(esc).join('; ')}</td></tr>`).join('') || '<tr><td class="note" colspan="6">No sessions yet</td></tr>'}</table></div></div>
+  </div></details>`;
+  $('#jlSec').ontoggle = () => { S.jlOpen = $('#jlSec').open; };
+  if (window.rgMount) rgMount();
   $('#goEval').onclick = e => { e.preventDefault(); show('evaluations'); };
   if ($('#ppGo')) $('#ppGo').onclick = () => { if ($('#pp').value === r.passphrase && r.passphrase) { S.riskUnlocked = true; renderRisk(); } else toast('Wrong passphrase'); };
   $('#riskSave').onclick = async () => {
@@ -399,10 +404,6 @@ function renderRisk() {
     S.risk = nr; await dbPut('kv', nr, 'risk'); S.riskUnlocked = false; toast('Risk settings saved'); renderAll();
   };
   $('#riskExport').onclick = () => { const { passphrase, ...pub } = S.risk; download('risk-guard-settings.json', JSON.stringify(pub, null, 2), 'application/json'); };
-  $('#riskCopy').onclick = () => {
-    const txt = `ATAS Risk Management · ${r.accountName}\nLoss Limit: ${r.lossLimit}\nProfit Target: ${r.profitTarget}\nInclude commissions: ${r.includeCommissions ? 'Yes' : 'No'}\nMax Trades per Day: ${r.maxTradesPerDay}\nConsecutive Losses Limit: ${r.consecutiveLossesLimit}\nLoss Threshold: ${r.lossThreshold}\nReset Time (CT): ${r.resetTime}\nResponse Mode: ${r.responseMode}\nSettings Change Mode: ${r.changeMode}`;
-    navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => prompt('Copy this:', txt));
-  };
 }
 function updateBadge() {
   const s = evalSession(S.trades.filter(t => sessionDay(t) === currentSessionDay()));
@@ -693,7 +694,7 @@ async function loadDemo() {
 /* ---------- nav ---------- */
 const TITLES = { dashboard: ['Dashboard', 'Your performance at a glance'], trades: ['Trades', ''], calendar: ['Performance calendar', 'Pick a day, a month or a year to review'], reports: ['Reports', 'Where your edge comes from'],
   sessions: ['Prepare & review sessions', 'Plan the day before the open, then grade your read after the close'], evaluations: ['Evaluations', 'Prop account equity, drawdown and targets'], rules: ['Trading rules', 'Build consistency one rule at a time'],
-  risk: ['Risk Guard', 'Daily limits, matching the ATAS Risk Management window'], settings: ['Settings', 'Instruments, lists and backups'] };
+  risk: ['Risk Guard', 'Live status and settings of your RiskGuard add-on in ATAS'], settings: ['Settings', 'Instruments, lists and backups'] };
 const NO_FILTERS = ['risk', 'settings', 'sessions', 'evaluations', 'rules'];
 function show(v) { S.view = v; $('#pageTitle').textContent = TITLES[v][0]; $('#pageSub').textContent = TITLES[v][1]; $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.view === v)); $$('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v)); $('#filters').classList.toggle('hidden', NO_FILTERS.includes(v)); render(); }
 function render() { ({ dashboard: renderDashboard, trades: renderTrades, calendar: renderCalendar, reports: renderReports, sessions: renderSessions, evaluations: renderEvaluations, rules: renderRules, risk: renderRisk, settings: renderSettings })[S.view](); updateBadge(); }

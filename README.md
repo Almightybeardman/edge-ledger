@@ -1,6 +1,6 @@
 # Edge Ledger: trading journal for Windows
 
-Our own journal app, with chart screenshots on every trade, session prep and review, prop evaluations, a trading rules tracker, and a Risk Guard panel that matches the ATAS Risk Management window.
+Our own journal app, with chart screenshots on every trade, session prep and review, prop evaluations, a trading rules tracker, and a Risk Guard page that shows and controls the RiskGuard add-on running inside ATAS X.
 
 ## Run it
 Download the latest **Edge-Ledger-Setup** file from the Releases page and run it. After that the app updates itself when it opens. The app is not code-signed, so the first time Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**.
@@ -17,7 +17,7 @@ To look around first, click **Explore with demo data** on the dashboard. **Setti
 - **Sessions:** pre-session prep (bias, theme, context, key areas and zones, long and short scenarios, planned setups, chart analysis with images) and a self-review (accuracy, execution, bias outcome). The Overview tab compares days with and without prep.
 - **Evaluations:** any number of prop accounts with static, intraday trailing or end-of-day trailing drawdown, a profit target, and an equity chart. Trades are matched by the Account field.
 - **Trading rules:** a daily checklist, rules that are checked automatically from your trades, streaks, a monthly heat map, and follow rate against equity.
-- **Risk Guard:** the ATAS Risk Management fields, today's status, and settings that lock while you are blocked.
+- **Risk Guard:** live status and settings of the RiskGuard add-on in ATAS X (Windows app only). Changes are requests: the add-on applies its own locks and can refuse. Below that, journal-only limits that flag sessions and trades inside the app.
 
 ## Chart screenshots
 - **Hotkey:** Ctrl+Shift+S captures the chart from anywhere. It looks for a window whose title contains "ATAS" (change this in Settings) and captures only that window. If a trade is open the picture goes on that trade, otherwise it goes to the capture inbox on the Trades page.
@@ -34,7 +34,7 @@ The app listens on this PC only, at `http://127.0.0.1:47321/event`, for messages
 `type` is `entry`, `trim` or `exit`. An entry opens a trade, trims are recorded as partial exits, and the exit closes the trade at the average exit price. The **Simulate entry / trim / exit** buttons in Settings send the same events so you can try it without ATAS.
 
 ## Not done yet
-- **The ATAS side.** ATAS needs a small add-on (a C# chart strategy built with the ATAS API) that sends those events when you enter, trim and exit. That same add-on is the way to centre the chart on the trade before the capture, to bring trades in with no CSV, and to enforce the Risk Guard limits inside ATAS. It has to be built and tested on a PC with ATAS installed.
+- **The ATAS side.** The Edge Ledger Bridge add-on (sends entries, trims and exits, plus a centred chart picture) and the RiskGuard control link are built on the trading PC and are not in this repository. The app listens for them on 127.0.0.1 only.
 - **iPhone app with sync.** Needs an online account and storage so the phone and PC show the same trades and screenshots.
 - Shared reports and an AI coach are not included.
 

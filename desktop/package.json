@@ -1,7 +1,7 @@
 {
   "name": "edge-ledger",
   "productName": "Edge Ledger",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Offline trading journal with chart capture and risk guard",
   "author": "Edge Ledger",
   "main": "main.js",

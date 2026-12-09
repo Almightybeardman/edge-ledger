@@ -2,6 +2,7 @@
 const { app, BrowserWindow, globalShortcut, desktopCapturer, ipcMain, screen, Notification, shell } = require('electron');
 const path = require('path');
 const http = require('http');
+const fs = require('fs');
 let autoUpdater = null; try { ({ autoUpdater } = require('electron-updater')); } catch { /* updater not bundled */ }
 
 const EVENT_PORT = 47321; // listens on 127.0.0.1 only
@@ -90,6 +91,47 @@ function startEventServer() {
   });
   srv.on('error', () => {}); srv.listen(EVENT_PORT, '127.0.0.1');
 }
+
+// ---- RiskGuard control link: talks to the user's own RiskGuard add-on inside ATAS X (127.0.0.1 only).
+// The add-on writes %APPDATA%\Risk Guard\control-link.json = {port, token} when its "Control link" setting is on.
+// Every rule change goes through the add-on's own lock and change-window checks; this app cannot bypass them.
+function rgLinkFile() { return process.env.EDGE_LEDGER_RG_LINK || path.join(app.getPath('appData'), 'Risk Guard', 'control-link.json'); }
+function rgLink() {
+  try {
+    const j = JSON.parse(fs.readFileSync(rgLinkFile(), 'utf8').replace(/^﻿/, '')), port = Number(j.port), token = String(j.token || '');
+    if (!Number.isInteger(port) || port < 1024 || port > 65535 || !/^[A-Za-z0-9_-]{16,128}$/.test(token)) return null;
+    return { port, token };
+  } catch { return null; }
+}
+function rgCall(method, pathname, body) {
+  return new Promise(resolve => {
+    const link = rgLink(); if (!link) return resolve({ linked: false, reason: 'nofile' });
+    const data = body == null ? null : Buffer.from(JSON.stringify(body));
+    const req = http.request({ host: '127.0.0.1', port: link.port, path: pathname, method, timeout: 8000,
+      headers: { 'X-RiskGuard-Token': link.token, ...(data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}) } }, res => {
+      const chunks = []; let size = 0;
+      res.on('data', c => { size += c.length; if (size > 4e6) req.destroy(); else chunks.push(c); });
+      res.on('end', () => {
+        if (res.statusCode === 401) return resolve({ linked: false, reason: 'auth' });
+        try { resolve({ linked: true, http: res.statusCode, data: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); }
+        catch { resolve({ linked: false, reason: 'badreply' }); }
+      });
+    });
+    req.on('timeout', () => req.destroy()); req.on('error', () => resolve({ linked: false, reason: 'offline' }));
+    if (data) req.write(data); req.end();
+  });
+}
+ipcMain.handle('rg', async (_e, op, payload) => {
+  if (op === 'ping') return rgCall('GET', '/ping');
+  if (op === 'status') return rgCall('GET', '/status');
+  if (op === 'schema') return rgCall('GET', '/schema');
+  if (op === 'rules') {
+    const account = String(payload?.account || ''), changes = payload?.changes;
+    if (!account || !changes || typeof changes !== 'object' || Array.isArray(changes)) return { linked: true, http: 400, data: { ok: false, refusal: 'BadValue', message: 'Nothing to change.' } };
+    return rgCall('POST', '/rules', { account, changes });
+  }
+  return { linked: false, reason: 'badop' };
+});
 
 // ---- updates: check on every start, download in the background, install when the app is closed or on "Restart now"
 let updState = { status: 'idle', version: app.getVersion(), next: null, error: null, percent: 0 };

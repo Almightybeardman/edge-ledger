@@ -248,6 +248,20 @@ html,body{height:100%;overflow:hidden}.main{height:100vh;overflow:auto}.sidebar{
 
 /* ---- phone and narrow windows ---- */
 #filterToggle{display:none}
+/* RiskGuard live link */
+.rg-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rg-off p{margin:0 0 6px}.rg-off h3{margin-bottom:10px}
+.rg-facts{display:grid;grid-template-columns:1fr 1fr;gap:0 22px;margin-top:14px}.rg-facts.one{grid-template-columns:1fr;margin-top:0}
+.rg-facts>div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.rg-facts span{color:var(--muted)}.rg-facts b{font-weight:600;text-align:right}
+.rg-group{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:18px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+.rg-group:first-of-type{border-top:0;padding-top:0;margin-top:4px}
+.rg-force{font-style:normal;font-size:11.5px;color:var(--warn);font-weight:600}
+.form label.rg-dirty{color:var(--accent2)}.form label.rg-dirty input,.form label.rg-dirty select{border-color:var(--accent2)}
+.form label.check .rg-force{margin-left:6px}
+.rg-ok{background:var(--good-bg);border:1px solid color-mix(in srgb,var(--good) 35%,transparent);color:var(--good);padding:12px;border-radius:12px;margin-bottom:14px}
+.rg-apply{margin:18px 0 0}
+#jlSec summary .note{margin-left:6px}
 @media(max-width:900px){
   body{flex-direction:column-reverse}
   .sidebar{width:100%!important;height:auto;flex-direction:row;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);position:static;overflow-x:auto;overflow-y:hidden;flex:none;z-index:10}
