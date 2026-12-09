@@ -26,10 +26,11 @@ function tx(store, mode, fn) {
   });
 }
 const dbAll = s => tx(s, 'readonly', st => st.getAll());
-const dbPut = (s, v, k) => tx(s, 'readwrite', st => k === undefined ? st.put(v) : st.put(v, k));
-const dbDel = (s, k) => tx(s, 'readwrite', st => st.delete(k));
+// onDbWrite / onDbClear are set by sync.js so local changes get queued for upload
+const dbPut = (s, v, k) => { window.onDbWrite?.(s, k === undefined ? v?.id : k, false); return tx(s, 'readwrite', st => k === undefined ? st.put(v) : st.put(v, k)); };
+const dbDel = (s, k) => { window.onDbWrite?.(s, k, true); return tx(s, 'readwrite', st => st.delete(k)); };
 const dbGet = (s, k) => tx(s, 'readonly', st => st.get(k));
-const dbClear = s => tx(s, 'readwrite', st => st.clear());
+const dbClear = s => { window.onDbClear?.(s); return tx(s, 'readwrite', st => st.clear()); };
 
 /* ---------- state ---------- */
 const DEFAULT_POINT_VALUES = { ES: 50, MES: 5, NQ: 20, MNQ: 2, YM: 5, MYM: 0.5, RTY: 50, M2K: 5, CL: 1000, MCL: 100, GC: 100, MGC: 10, SI: 5000, ZB: 1000, ZN: 1000, '6E': 125000 };
@@ -707,11 +708,15 @@ $('#fClear').onclick = () => { $$('#filters input, #filters select').forEach(el 
 window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(render, 150); });
 setInterval(updateBadge, 60000);
 
-async function init() {
-  db = await openDB();
+async function loadState() {
   [S.trades, S.shots] = await Promise.all([dbAll('trades'), dbAll('shots')]);
   const st = await dbGet('kv', 'settings'), rk = await dbGet('kv', 'risk');
   if (st) S.settings = { ...S.settings, ...st }; if (rk) S.risk = { ...DEFAULT_RISK, ...rk };
   await loadExtra(); await loadCaptureSettings();
+}
+async function init() {
+  db = await openDB();
+  await loadState();
   renderAll();
+  window.syncStart?.();
 }

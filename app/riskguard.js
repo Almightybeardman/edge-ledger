@@ -21,6 +21,7 @@ function rgFmt(v, def) {
 function rgWhen(iso) { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); }
 function rgLeft(iso) { const ms = new Date(iso) - Date.now(); if (!(ms > 0)) return null; const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${pad(m)}m` : `${m}:${pad(s % 60)}`; }
 function rgSame(a, b) { return typeof a === 'number' || typeof b === 'number' ? Number(a) === Number(b) : String(a ?? '') === String(b ?? ''); }
+function rgNice(t) { t = String(t || ''); return /[a-z]/.test(t) ? t : t.charAt(0) + t.slice(1).toLowerCase(); } // the add-on writes some states in capitals
 function rgTone(a) { return a.blockReason || a.locked ? 'bad' : (a.managed === false || /off/i.test(a.enforcement || '')) ? 'warn' : 'ok'; }
 
 /* ---------- talking to the add-on ---------- */
@@ -77,12 +78,14 @@ function rgPaintStatus() {
   const box = $('#rgStatus'), a = rgAcct(); if (!box) return;
   if (RG.link !== 'on' || !a) { box.innerHTML = RG.link === 'on' ? `<div class="card mt"><p class="note">RiskGuard is running but no account is on a chart yet.</p></div>` : ''; return; }
   const cool = a.cooldownUntil && rgLeft(a.cooldownUntil), locks = (a.locks || []).filter(l => !l.until || new Date(l.until) > Date.now());
-  const head = Object.entries(a.headroom || {}).filter(([, v]) => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean');
+  const hr = Object.entries(a.headroom || {}), unitOf = k => /loss|profit|pnl|usd|giveback|goal/i.test(k) ? { unit: '$' } : null;
+  const bars = hr.filter(([, v]) => v && typeof v === 'object' && v.maximum > 0).map(([k, v]) => meter(`${esc(rgWords(k))}|${esc(rgFmt(v.used ?? 0, unitOf(k)))} / ${esc(rgFmt(v.maximum, unitOf(k)))}`, v.used ?? 0, v.maximum, true)).join('');
+  const head = hr.filter(([, v]) => v != null && typeof v !== 'object');
   const live = a.isSim === false;
   box.innerHTML = `<div class="grid two mt">
     <div class="card"><h3>${esc(a.account)}${a.instrument ? ' · ' + esc(a.instrument) : ''}<span class="hint">${live ? '<span class="badge bad">Live account</span>' : a.isSim ? 'Sim account' : ''}</span></h3>
-      <div class="status-big"><span class="badge ${rgTone(a)}">${esc(a.status || (a.managed ? 'Managed' : 'Not managed'))}</span>${a.totals?.day ? `<span class="pnlbig ${cls(a.totals.day.pnl)}">${money(a.totals.day.pnl || 0)}</span>` : ''}</div>
-      ${a.blockReason ? `<div class="lockbar">🔒 ${esc(a.blockReason)}</div>` : ''}
+      <div class="status-big"><span class="badge ${rgTone(a)}">${esc(rgNice(a.status) || (a.managed ? 'Managed' : 'Not managed'))}</span>${a.totals?.day ? `<span class="pnlbig ${cls(a.totals.day.pnl)}">${money(a.totals.day.pnl || 0)}</span>` : ''}</div>
+      ${a.blockReason ? `<div class="lockbar">🔒 ${a.status && a.status.toLowerCase().includes(String(a.blockReason).toLowerCase()) ? esc(rgNice(a.status)) : esc(rgWords(a.blockReason)) + (a.status ? ' · ' + esc(rgNice(a.status)) : '')}. New entries are blocked; exits always pass.</div>` : ''}
       <div class="kstrip">${rgTotals(a)}</div>
       <div class="rg-facts">
         <div><span>Enforcement</span><b>${esc(rgWords(a.enforcement || '–'))}</b></div>
@@ -92,15 +95,15 @@ function rgPaintStatus() {
         ${cool ? `<div><span>Cooldown</span><b class="neg">${cool} left</b></div>` : ''}
       </div>
     </div>
-    <div class="card"><h3>Room left<span class="hint">From RiskGuard</span></h3>
-      ${head.length ? `<div class="rg-facts one">${head.map(([k, v]) => `<div><span>${esc(rgWords(k))}</span><b>${esc(rgFmt(v, /usd|loss|pnl|profit|dollar/i.test(k) ? { unit: '$' } : null))}</b></div>`).join('')}</div>` : '<p class="note">Nothing reported.</p>'}
+    <div class="card"><h3>Limits used<span class="hint">From RiskGuard</span></h3>
+      ${bars}${head.length ? `<div class="rg-facts one">${head.map(([k, v]) => `<div><span>${esc(rgWords(k))}</span><b>${esc(rgFmt(v, unitOf(k)))}</b></div>`).join('')}</div>` : ''}${bars || head.length ? '' : '<p class="note">No limits are set.</p>'}
       ${locks.length ? `<h3 style="margin-top:14px">Locks</h3><div class="rg-facts one">${locks.map(l => `<div><span>${esc(rgWords(l.name || 'Lock'))}</span><b>${l.until ? 'until ' + esc(rgWhen(l.until)) : 'active'}</b></div>`).join('')}</div>` : ''}
     </div></div>`;
 }
 function rgField(def, a) {
-  const k = def.key, cur = a.values ? a.values[k] : undefined, v = k in RG.dirty ? RG.dirty[k] : cur, ro = def.readOnly || cur === undefined;
+  const k = def.key, cur = a.values ? a.values[k] : undefined, v = k in RG.dirty ? RG.dirty[k] : cur;
   const force = a.inForce && k in a.inForce && !rgSame(a.inForce[k], cur) ? `<em class="rg-force" title="RiskGuard refused or delayed the requested value">In force: ${esc(rgFmt(a.inForce[k], def))}</em>` : '';
-  const lab = `${esc(def.label || rgWords(k))}${def.unit && def.unit !== 'null' ? ` (${esc(def.unit)})` : ''}${ro ? ' 🔒' : ''}`, at = `data-rg="${esc(k)}" ${ro ? 'disabled' : ''} title="${esc(def.help || '')}"`, dc = k in RG.dirty ? ' rg-dirty' : '';
+  const lab = esc(def.label || rgWords(k)), at = `data-rg="${esc(k)}" title="${esc(def.help || '')}"`, dc = k in RG.dirty ? ' rg-dirty' : '';
   if (def.type === 'bool') return `<label class="check${dc}"><input type="checkbox" ${at} ${v ? 'checked' : ''}> ${lab}${force}</label>`;
   if (def.type === 'enum') return `<label class="${dc}">${lab}<select ${at}>${(def.options || []).map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(rgWords(o))}</option>`).join('')}</select>${force}</label>`;
   if (def.type === 'number' || def.type === 'integer') return `<label class="${dc}">${lab}<input type="number" ${at} value="${esc(v ?? '')}" ${def.min != null ? `min="${def.min}"` : ''} ${def.max != null ? `max="${def.max}"` : ''} step="${def.step ?? (def.type === 'integer' ? 1 : 'any')}">${force}</label>`;
@@ -109,13 +112,17 @@ function rgField(def, a) {
 function rgPaintForm() {
   const box = $('#rgForm'), a = rgAcct(); if (!box) return;
   if (RG.link !== 'on' || !a || !RG.schema) { box.innerHTML = ''; return; }
-  const groups = []; for (const d of RG.schema) { const g = d.group || 'Settings'; let e = groups.find(x => x.g === g); if (!e) groups.push(e = { g, items: [] }); e.items.push(d); }
+  const can = d => !d.readOnly && a.values && a.values[d.key] !== undefined && a.values[d.key] !== null;
+  const groups = []; for (const d of RG.schema.filter(can)) { const g = String(d.group || 'Settings').replace(/^\d+\.\s*/, ''); let e = groups.find(x => x.g === g); if (!e) groups.push(e = { g, items: [] }); e.items.push(d); }
+  const fixed = RG.schema.filter(d => !can(d) && a.values && a.values[d.key] != null && a.values[d.key] !== '');
   const n = Object.keys(RG.dirty).length, res = RG.result;
   box.innerHTML = `<div class="card mt"><h3>RiskGuard settings · ${esc(a.account)}<span class="hint">${a.locked ? 'Locked: only tightening is accepted' : 'Loosening is checked by RiskGuard'}</span></h3>
     ${res ? `<div class="${res.ok ? 'rg-ok' : 'lockbar'}">${res.ok ? '✓' : '✕'} ${esc(res.message)}</div>` : ''}
     ${groups.map(g => `<div class="rg-group">${esc(g.g)}</div><div class="form">${g.items.map(d => rgField(d, a)).join('')}</div>`).join('')}
     <div class="toolbar rg-apply"><button id="rgApply" ${n && !RG.busy ? '' : 'disabled'}>${RG.busy ? 'Sending…' : n ? `Send ${n} change${n > 1 ? 's' : ''} to RiskGuard` : 'No changes'}</button>
-      ${n ? '<button class="ghost" id="rgDiscard">Discard</button>' : ''}<span class="note">Settings marked 🔒 can only be changed inside ATAS.</span></div></div>`;
+      ${n ? '<button class="ghost" id="rgDiscard">Discard</button>' : ''}</div>
+    ${fixed.length ? `<details class="matched" id="rgFixed" ${RG.fixedOpen ? 'open' : ''}><summary>${fixed.length} settings that can only be changed inside ATAS 🔒</summary><div class="rg-facts" style="margin-top:8px">${fixed.map(d => `<div><span>${esc(d.label || rgWords(d.key))}</span><b>${esc(rgFmt(a.values[d.key], d))}</b></div>`).join('')}</div></details>` : ''}</div>`;
+  if ($('#rgFixed')) $('#rgFixed').ontoggle = () => { RG.fixedOpen = $('#rgFixed').open; };
   $$('[data-rg]', box).forEach(el => el.oninput = el.onchange = () => {
     const k = el.dataset.rg, def = RG.schema.find(d => d.key === k), cur = a.values?.[k];
     let v = el.type === 'checkbox' ? el.checked : (def.type === 'number' || def.type === 'integer') ? (el.value === '' ? null : Number(el.value)) : el.value;
@@ -157,10 +164,10 @@ updateBadge = function () {
   if (!a) { if (title) title.textContent = 'Journal limits · today'; return _rgUpdateBadge(); }
   if (title) title.textContent = 'RiskGuard · live';
   const b = $('#riskBadge'), day = a.totals?.day; b.className = 'badge ' + rgTone(a);
-  b.textContent = a.locked || a.blockReason ? 'Locked' : a.managed === false ? 'Not managed' : 'Active';
   const cool = a.cooldownUntil && rgLeft(a.cooldownUntil);
+  b.textContent = cool ? 'Cooldown' : a.locked || a.blockReason ? 'Locked' : a.managed === false ? 'Not managed' : 'Active';
   $('#sideRiskBody').innerHTML = `${day ? `<div class="pnlbig ${cls(day.pnl)}" style="font-size:18px;font-weight:700;margin-top:8px">${money(day.pnl || 0)}</div>` : ''}
-    <div class="note" style="margin-top:4px">${esc(a.account)}${day ? ` · ${day.trades ?? 0} trade${day.trades === 1 ? '' : 's'}` : ''}${a.inPosition ? ' · in position' : ''}${cool ? `<br>Cooldown ${cool}` : ''}${a.blockReason ? `<br>${esc(a.blockReason)}` : a.status ? `<br>${esc(a.status)}` : ''}</div>`;
+    <div class="note" style="margin-top:4px">${esc(a.account)}${day ? ` · ${day.trades ?? 0} trade${day.trades === 1 ? '' : 's'}` : ''}${a.inPosition ? ' · in position' : ''}${a.status ? `<br>${esc(rgNice(a.status))}` : cool ? `<br>Cooldown ${cool}` : ''}</div>`;
 };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && rgDesk()) { rgPoll(); rgSchedule(); } });
 if (rgDesk()) setTimeout(() => { rgPoll(); rgSchedule(); }, 1500);

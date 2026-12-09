@@ -33,10 +33,15 @@ The app listens on this PC only, at `http://127.0.0.1:47321/event`, for messages
 
 `type` is `entry`, `trim` or `exit`. An entry opens a trade, trims are recorded as partial exits, and the exit closes the trade at the average exit price. The **Simulate entry / trim / exit** buttons in Settings send the same events so you can try it without ATAS.
 
+## Sync and the iPhone app
+- Sync is optional and uses your own Supabase project. Run `supabase-setup.sql` once in the Supabase SQL Editor, then enter the Project URL and the publishable key under Settings, Sync between devices. Never use the secret key.
+- Trades, screenshots, sessions, evaluations, rules and settings sync. Chart capture settings and the Discord link stay on the PC.
+- The phone app is the same app as a web page (`app/`), published by `.github/workflows/pages.yml` once GitHub Pages is switched on (repository Settings, Pages, Source: GitHub Actions). On the iPhone open it in Safari, then Share, Add to Home Screen.
+
 ## Not done yet
 - **The ATAS side.** The Edge Ledger Bridge add-on (sends entries, trims and exits, plus a centred chart picture) and the RiskGuard control link are built on the trading PC and are not in this repository. The app listens for them on 127.0.0.1 only.
-- **iPhone app with sync.** Needs an online account and storage so the phone and PC show the same trades and screenshots.
+- **Sync against a real Supabase project** has not been run yet; it is tested against a stand-in server and the setup script against plain Postgres.
 - Shared reports and an AI coach are not included.
 
 ## Source
-`app/` is the journal itself (also the iPhone web app). `desktop/` is the Windows shell (Electron). Pushing a tag like `v0.3.0` builds the installer on GitHub Actions and publishes it as a release, which is where the app looks for updates.
+`app/` is the journal itself (also the iPhone web app). `desktop/` is the Windows shell (Electron). Changing the version in `desktop/package.json` on main builds the installer on GitHub Actions and publishes it as a release, which is where the app looks for updates.
