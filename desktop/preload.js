@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld('desk', {
   updateCheck: () => ipcRenderer.invoke('update-check'),
   updateInstall: () => ipcRenderer.invoke('update-install'),
   onUpdateState: fn => ipcRenderer.on('update-state', (_e, s) => fn(s)),
+  onBridgeShot: fn => ipcRenderer.on('bridge-shot', (_e, s) => fn(s)),
   onTradeEvent: fn => ipcRenderer.on('trade-event', (_e, ev) => fn(ev))
 });

@@ -7,7 +7,7 @@ const INBOX = 'inbox';
 
 async function loadCaptureSettings() { const c = await dbGet('kv', 'capture'); S.capture = { ...DEFAULT_CAPTURE, ...(c || {}) }; pushDeskConfig(); }
 async function saveCaptureSettings() { await dbPut('kv', S.capture, 'capture'); pushDeskConfig(); }
-function pushDeskConfig() { DESK?.configure({ hotkey: S.capture.hotkey, match: S.capture.match }).then(r => { if (r && r.hotkeyOk === false) toast(`Could not register hotkey ${S.capture.hotkey}. Pick another in Settings.`); }); }
+function pushDeskConfig() { DESK?.configure({ hotkey: S.capture.hotkey, match: S.capture.match, auto: { entry: !!S.capture.onEntry, trim: !!S.capture.onTrim, exit: !!S.capture.onExit } }).then(r => { if (r && r.hotkeyOk === false) toast(`Could not register hotkey ${S.capture.hotkey}. Pick another in Settings.`); }); }
 const dataURLToBlob = async u => (await fetch(u)).blob();
 
 /* Grab the chart. Desktop app: finds the chart window by title and captures only that window, so the chart fills and is centred in the image.
@@ -97,11 +97,23 @@ async function onTradeEvent(ev) {
   renderAll();
   const kind = type === 'entry' ? 'Entry' : type === 'trim' ? 'Trim' : 'Exit', want = { entry: S.capture.onEntry, trim: S.capture.onTrim, exit: S.capture.onExit }[type];
   toast(`${kind}: ${tradeLabel(t)}${type !== 'entry' ? ' → ' + price : ''}`);
-  if (want) setTimeout(async () => {
+  if (want && !ev.bridgeCapture) setTimeout(async () => { // when the ATAS add-on renders the chart itself, its picture arrives through onBridgeShot
     try { const blob = await grabChart(); await storeShot(blob, t.id, `${kind} · ${time} @ ${price}`); render(); await maybeDiscord(blob, t, kind, true); }
     catch (e) { toast(`Auto screenshot (${kind.toLowerCase()}) failed: ${e.message}`); }
   }, Math.max(0, Number(S.capture.delayMs) || 0));
   if (!t.open) { const sess = evalSession(S.trades.filter(x => sessionDay(x) === sessionDay(t))); if (S.risk.enabled && sess.status === 'Blocked') DESK?.notify('Risk Guard: stop trading', sess.reasons[0]); }
+}
+
+/* Chart picture rendered by the ATAS add-on (centred on the trade). Falls back to a window grab if the add-on could not render. */
+async function onBridgeShot(m) {
+  const kind = { entry: 'Entry', trim: 'Trim', exit: 'Exit' }[m.kind] || 'Chart'; let t = null;
+  const find = () => S.trades.find(x => m.fillId && (x.fills || []).some(f => f.id && (f.id === m.fillId || f.id.startsWith(m.fillId + '#'))))
+    || S.trades.filter(x => rootSymbol(x.instrument) === rootSymbol(m.instrument) && (!m.account || !x.account || x.account === m.account)).sort((a, b) => (b.open - a.open) || tradeTs(b).localeCompare(tradeTs(a)))[0];
+  for (let i = 0; i < 10 && !(t = find()); i++) await new Promise(r => setTimeout(r, 200));
+  let blob; try { blob = m.failed ? await grabChart() : await dataURLToBlob(m.dataURL); } catch (e) { return toast(`Auto screenshot (${kind.toLowerCase()}) failed: ${e.message}`); }
+  const f = t && (t.fills || []).filter(x => x.id && m.fillId && (x.id === m.fillId || x.id.startsWith(m.fillId + '#'))).pop();
+  await storeShot(blob, t ? t.id : INBOX, f ? `${kind} · ${f.time} @ ${f.price}` : kind); render();
+  if (t) await maybeDiscord(blob, t, kind, true);
 }
 
 /* ---------- UI: settings card, inbox strip ---------- */
@@ -160,7 +172,7 @@ function paintUpdate() {
 const _renderSettings2 = renderSettings;
 renderSettings = function () { _renderSettings2(); if (!DESK?.updateState) return; $('#view-settings').insertAdjacentHTML('afterbegin', `<div class="card" style="margin-bottom:16px"><h3>App updates<span class="hint">Checked every time the app opens</span></h3><div id="updBox"></div></div>`); paintUpdate(); };
 if (DESK?.updateState) { DESK.onUpdateState(u => { const was = UPD.status; UPD = u; paintUpdate(); if (u.status === 'ready' && was !== 'ready') toast(`Update ${u.next} downloaded. Restart the app to install it.`); }); DESK.updateState().then(u => { UPD = u; paintUpdate(); }); }
-if (DESK) { DESK.onHotkeyCapture(captureFromHotkey); DESK.onTradeEvent(onTradeEvent); document.body.classList.add('desktop'); }
+if (DESK) { DESK.onHotkeyCapture(captureFromHotkey); DESK.onTradeEvent(onTradeEvent); DESK.onBridgeShot?.(onBridgeShot); document.body.classList.add('desktop'); }
 init();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 if (!DESK && matchMedia('(max-width: 900px)').matches) $('#hdrCapture').style.display = 'none'; // phones add charts from the photo library inside a trade

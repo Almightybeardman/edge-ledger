@@ -1,28 +1,54 @@
 name: Release Windows app
+# Builds the installer and publishes a release whenever the version in desktop/package.json changes.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['desktop/package.json']
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      - name: Read version, skip if already released
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+          gh release view "v$v" --json assets --jq '[.assets[].name] | index("latest.yml")' 2>$null | Out-String | Set-Variable has
+          if ($has.Trim() -match '^\d+$') { "skip=true" >> $env:GITHUB_OUTPUT } else { "skip=false" >> $env:GITHUB_OUTPUT }
+          exit 0
       - uses: actions/setup-node@v4
+        if: steps.ver.outputs.skip != 'true'
         with:
           node-version: 22
       - name: Copy web app into the desktop shell
+        if: steps.ver.outputs.skip != 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force desktop/web | Out-Null
           Copy-Item app/* desktop/web/ -Recurse -Force
       - name: Install
+        if: steps.ver.outputs.skip != 'true'
         working-directory: desktop
         run: npm ci --no-audit --no-fund
-      - name: Build and publish installer
+      - name: Build installer
+        if: steps.ver.outputs.skip != 'true'
         working-directory: desktop
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win nsis --x64 --publish always
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Publish release
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          if (-not (Test-Path desktop/dist/latest.yml)) { throw "latest.yml was not generated" }
+          $files = @(Get-ChildItem desktop/dist/*.exe, desktop/dist/*.blockmap, desktop/dist/latest.yml | ForEach-Object { $_.FullName })
+          gh release view "v$v" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { gh release upload "v$v" $files --clobber }
+          else { gh release create "v$v" $files --title "Edge Ledger $v" --notes "Download Edge-Ledger-Setup-$v.exe and run it. After that the app updates itself when it opens." --target $env:GITHUB_SHA --latest }
+          if ($LASTEXITCODE -ne 0) { throw "release publish failed" }

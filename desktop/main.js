@@ -5,7 +5,7 @@ const http = require('http');
 let autoUpdater = null; try { ({ autoUpdater } = require('electron-updater')); } catch { /* updater not bundled */ }
 
 const EVENT_PORT = 47321; // listens on 127.0.0.1 only
-let win, cfg = { hotkey: 'Control+Shift+S', match: 'ATAS' }, registered = null;
+let win, cfg = { hotkey: 'Control+Shift+S', match: 'ATAS', auto: { entry: true, trim: false, exit: true } }, registered = null;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -57,15 +57,36 @@ ipcMain.handle('discord', async (_e, url, dataURL, text) => {
   } catch (e) { return { ok: false, error: e.message }; }
 });
 
-// Trade events from the ATAS add-on: POST http://127.0.0.1:47321/event  {type, instrument, side, qty, price, time, account}
+// Local listener for the ATAS add-on (127.0.0.1 only).
+//   POST /event  JSON {type: entry|trim|exit, instrument, side, qty, price, time, account, fees?, id?, canCapture?}
+//        -> {ok, capture}: capture=true asks the add-on to render the chart and send it to /shot
+//   POST /shot?kind=entry|trim|exit&instrument=..&account=..&fillId=..[&failed=1]   body: PNG bytes (empty when failed=1)
 function startEventServer() {
   const srv = http.createServer((req, res) => {
     const done = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
-    if (req.method === 'GET' && req.url === '/ping') return done(200, { ok: true, app: 'edge-ledger' });
-    if (req.method !== 'POST' || req.url !== '/event') return done(404, { ok: false });
-    let body = ''; req.on('data', c => { body += c; if (body.length > 1e5) req.destroy(); });
-    req.on('end', () => { try { const ev = JSON.parse(body); if (!['entry', 'trim', 'exit'].includes(String(ev.type).toLowerCase())) return done(400, { ok: false, error: 'type must be entry, trim or exit' });
-      if (win) win.webContents.send('trade-event', ev); done(200, { ok: true }); } catch { done(400, { ok: false, error: 'bad JSON' }); } });
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname === '/ping') return done(200, { ok: true, app: 'edge-ledger', version: app.getVersion(), auto: cfg.auto });
+    if (req.method !== 'POST' || !['/event', '/shot'].includes(url.pathname)) return done(404, { ok: false });
+    const limit = url.pathname === '/shot' ? 40e6 : 1e5; const chunks = []; let size = 0, killed = false;
+    req.on('data', c => { size += c.length; if (size > limit) { killed = true; req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (killed) return; const body = Buffer.concat(chunks);
+      if (url.pathname === '/event') {
+        try {
+          const ev = JSON.parse(body.toString('utf8')), type = String(ev.type).toLowerCase();
+          if (!['entry', 'trim', 'exit'].includes(type)) return done(400, { ok: false, error: 'type must be entry, trim or exit' });
+          const capture = !!(ev.canCapture && cfg.auto && cfg.auto[type]); ev.bridgeCapture = capture;
+          if (win && !win.isDestroyed()) win.webContents.send('trade-event', ev);
+          done(200, { ok: true, capture });
+        } catch { done(400, { ok: false, error: 'bad JSON' }); }
+      } else {
+        const q = k => url.searchParams.get(k) || '', failed = q('failed') === '1';
+        const isPng = body.length > 8 && body[0] === 0x89 && body[1] === 0x50 && body[2] === 0x4e && body[3] === 0x47;
+        if (!failed && !isPng) return done(400, { ok: false, error: 'body must be a PNG image' });
+        if (win && !win.isDestroyed()) win.webContents.send('bridge-shot', { kind: q('kind').toLowerCase(), instrument: q('instrument'), account: q('account'), fillId: q('fillId'), failed, dataURL: failed ? null : 'data:image/png;base64,' + body.toString('base64') });
+        done(200, { ok: true });
+      }
+    });
   });
   srv.on('error', () => {}); srv.listen(EVENT_PORT, '127.0.0.1');
 }
