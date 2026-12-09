@@ -1,0 +1,56 @@
+{
+  "name": "edge-ledger",
+  "productName": "Edge Ledger",
+  "version": "0.3.0",
+  "description": "Offline trading journal with chart capture and risk guard",
+  "author": "Edge Ledger",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "local.edgeledger.app",
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Edge-Ledger-Setup-${version}.exe",
+      "createDesktopShortcut": true,
+      "shortcutName": "Edge Ledger",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Almightybeardman",
+        "repo": "edge-ledger",
+        "releaseType": "release"
+      }
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "^26.0.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Almightybeardman/edge-ledger.git"
+  }
+}
